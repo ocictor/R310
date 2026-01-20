@@ -1,0 +1,219 @@
+Victor CELARIER 
+
+## ÉTAPE 1 : CRÉATION DE LA BASE + SCHÉMA
+
+mysql -u root -p
+
+CREATE DATABASE GestionStock CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE GestionStock;
+
+CREATE TABLE produit (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  nom VARCHAR(100) NOT NULL,
+  stock INT NOT NULL,
+  prix DECIMAL(10,2) NOT NULL
+);
+
+CREATE TABLE typeProduit (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  nom VARCHAR(100) NOT NULL
+);
+
+ALTER TABLE produit ADD COLUMN type_id INT;
+ALTER TABLE produit ADD FOREIGN KEY (type_id) REFERENCES typeProduit(id);
+
+CREATE TABLE User (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  nom VARCHAR(100) NOT NULL,
+  email VARCHAR(100) NOT NULL,
+  role VARCHAR(50) NOT NULL
+);
+
+CREATE TABLE Facture (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  date_facture DATE NOT NULL,
+  montant DECIMAL(10,2) NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES User(id)
+);
+
+
+## ÉTAPE 2 : INSERTION DES DONNÉES
+
+-- Types de produit (5 minimum)
+INSERT INTO typeProduit (nom) VALUES 
+('alimentation'),
+('périphérique'),
+('matériel portable'),
+('switch'),
+('serveur');
+
+-- Produits (4 par type = 20 produits)
+INSERT INTO produit (nom, stock, prix, type_id) VALUES
+-- Alimentation (type_id=1)
+('Alimentation 500W', 15, 45.90, 1),
+('Alimentation 750W', 10, 89.90, 1),
+('Alimentation 1000W', 5, 149.90, 1),
+('Onduleur 650VA', 8, 79.90, 1),
+
+-- Périphérique (type_id=2)
+('Clavier mécanique', 20, 79.90, 2),
+('Souris sans fil', 50, 29.90, 2),
+('Écran 27 pouces', 10, 199.00, 2),
+('Webcam HD', 15, 89.90, 2),
+
+-- Matériel portable (type_id=3)
+('Laptop Dell XPS', 5, 899.00, 3),
+('MacBook Pro', 3, 1499.00, 3),
+('iPad Air', 12, 599.00, 3),
+('Surface Pro', 8, 799.00, 3),
+
+-- Switch (type_id=4)
+('Switch 8 ports', 25, 45.00, 4),
+('Switch 24 ports', 15, 199.00, 4),
+('Switch PoE 16 ports', 10, 299.00, 4),
+('Switch manageable 48 ports', 5, 899.00, 4),
+
+-- Serveur (type_id=5)
+('Serveur tour HPE', 3, 1299.00, 5),
+('Serveur rack Dell', 2, 2499.00, 5),
+('NAS Synology 4 baies', 8, 599.00, 5),
+('Serveur blade', 1, 4999.00, 5);
+
+-- Utilisateurs (5 avec droits différents)
+INSERT INTO User (nom, email, role) VALUES
+('Admin Principal', 'admin@pme.fr', 'admin'),
+('Vendeur 1', 'vendeur1@pme.fr', 'vendeur'),
+('Vendeur 2', 'vendeur2@pme.fr', 'vendeur'),
+('Gestionnaire', 'gestion@pme.fr', 'gestionnaire'),
+('Consultant', 'consultant@pme.fr', 'lecture_seule');
+
+-- Factures
+INSERT INTO Facture (user_id, date_facture, montant) VALUES
+(2, '2025-01-15', 199.80),
+(3, '2025-01-16', 898.00),
+(2, '2025-01-17', 45.00),
+(4, '2025-01-18', 2999.00);
+
+
+## ÉTAPE 3 : REQUÊTES SQL (3 obligatoires)
+
+-- Requête 1 : GROUP BY - Nombre de produits par type
+SELECT t.nom AS type, COUNT(p.id) AS nb_produits
+FROM typeProduit t 
+LEFT JOIN produit p ON t.id = p.type_id
+GROUP BY t.id, t.nom;
+
+
+-- Requête 2 : SUM - Valeur totale du stock
+SELECT SUM(stock * prix) AS valeur_totale FROM produit;
+
+
+-- Requête 3 : MAX - Produit le plus cher par type
+SELECT t.nom AS type, p.nom AS produit, p.prix
+FROM produit p 
+JOIN typeProduit t ON p.type_id = t.id
+WHERE p.prix = (SELECT MAX(prix) FROM produit WHERE type_id = t.id);
+
+
+## ÉTAPE 4 : GESTION DES UTILISATEURS & PRIVILÈGES
+
+-- admin_app : tous droits
+CREATE USER 'admin_app'@'localhost' IDENTIFIED BY 'AdminApp!2025';
+GRANT ALL PRIVILEGES ON GestionStock.* TO 'admin_app'@'localhost';
+FLUSH PRIVILEGES;
+
+-- lecteur : SELECT uniquement
+CREATE USER 'lecteur'@'localhost' IDENTIFIED BY 'Lecteur?2025';
+GRANT SELECT ON GestionStock.* TO 'lecteur'@'localhost';
+FLUSH PRIVILEGES;
+
+-- api_user : SELECT/INSERT/UPDATE + restriction IP
+CREATE USER 'api_user'@'127.0.0.1' IDENTIFIED BY 'ApiUser#2025';
+GRANT SELECT, INSERT, UPDATE ON GestionStock.* TO 'api_user'@'127.0.0.1';
+FLUSH PRIVILEGES;
+
+
+## ÉTAPE 5 : TESTS DES DROITS
+
+-- Test 1 : lecteur peut lire mais pas INSERT
+mysql -u lecteur -p
+# Mot de passe: Lecteur?2025
+
+USE GestionStock;
+SELECT * FROM produit;  # ✓ OK
+
+
+INSERT INTO produit (nom, stock, prix, type_id) VALUES ('Test', 1, 1.00, 1);  # ✗ ERREUR
+
+exit
+
+-- Test 2 : api_user peut INSERT/UPDATE mais pas ALTER
+mysql -u api_user -p -h 127.0.0.1
+# Mot de passe: ApiUser#2025
+
+USE GestionStock;
+
+INSERT INTO produit (nom, stock, prix, type_id) VALUES ('API Test', 5, 50.00, 2);  # ✓ OK
+
+
+UPDATE produit SET stock = 0 WHERE nom = 'Clavier mécanique';  # ✓ OK
+
+
+ALTER TABLE produit ADD COLUMN test INT;  # ✗ ERREUR
+
+
+exit
+
+## ÉTAPE 6 : SAUVEGARDE / RESTAURATION
+
+-- Sauvegarde
+mysqldump -u admin_app -p GestionStock > gestionstock_backup.sql
+# Mot de passe: AdminApp!2025
+
+
+-- Suppression volontaire
+mysql -u admin_app -p
+USE GestionStock;
+SHOW TABLES;
+
+
+DROP TABLE produit;
+SHOW TABLES;
+
+
+exit
+
+-- Restauration
+mysql -u admin_app -p GestionStock < gestionstock_backup.sql
+# Mot de passe: AdminApp!2025
+
+mysql -u admin_app -p
+USE GestionStock;
+SHOW TABLES;
+
+
+SELECT * FROM produit;
+
+
+exit
+
+## NOTES POUR LA PRÉSENTATION ORALE
+
+### Questions de réflexion (prépare tes réponses) :
+
+1. **Pourquoi éviter root pour une application ?**
+   - Principe du moindre privilège : limite les dégâts en cas de compromission
+   - Traçabilité : identifier quelle application effectue quelle action
+   - Sécurité : éviter qu'une faille applicative donne accès complet à la BDD
+
+2. **Pourquoi limiter les privilèges ?**
+   - Réduire la surface d'attaque
+   - Prévenir les erreurs humaines (ex: DROP accidentel)
+   - Conformité aux normes de sécurité (ISO 27001, RGPD)
+
+3. **Pourquoi restreindre les connexions par IP ?**
+   - Contrôle d'accès réseau : seules les machines autorisées peuvent se connecter
+   - Protection contre les accès distants non autorisés
+   - Segmentation réseau : limiter l'exposition du service
+
